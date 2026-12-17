@@ -5,6 +5,13 @@ $app = "$env:LOCALAPPDATA\Programs\DeskSystem\DeskSystem.exe"
 $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 function Check($name, $ok) { if (-not $ok) { throw "FAIL $name" }; "ok    $name" }
 function Startup { (Get-ItemProperty $run -ErrorAction SilentlyContinue).DeskSystem }
+function Screenshot($name) {
+    Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+    $size = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds.Size
+    $image = New-Object System.Drawing.Bitmap $size.Width, $size.Height
+    [System.Drawing.Graphics]::FromImage($image).CopyFromScreen(0, 0, 0, 0, $size)
+    $image.Save("$PSScriptRoot\..\out\test\$name.png")
+}
 # 不用 -Wait，因為它連安裝程式啟動的程式也會一起等
 function Install {
     $p = Start-Process $setup '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/TASKS=startup' -PassThru
@@ -20,8 +27,13 @@ Start-Sleep 5
 $first = Get-Process DeskSystem -ErrorAction SilentlyContinue
 if (-not $first) { Get-Content "$env:APPDATA\DeskSystem\error.log" -ErrorAction SilentlyContinue }
 Check 'running' ($first.Count -eq 1)
-$cpu = $first.CPU; Start-Sleep 20; $first.Refresh()
-"info  cpu $([math]::Round(($first.CPU - $cpu) / 20 * 100, 2))% of one core, memory $([math]::Round($first.PrivateMemorySize64 / 1MB)) MB"
+Screenshot 'installed1'
+Start-Sleep 1
+$cpu = (Get-Process DeskSystem).TotalProcessorTime.TotalMilliseconds; Start-Sleep 20; $first = Get-Process DeskSystem
+Start-Process $app -Wait        # 再執行一次，讓它出現在最上面
+Start-Sleep 2
+Screenshot 'installed2'
+"info  cpu $([math]::Round(($first.TotalProcessorTime.TotalMilliseconds - $cpu) / 20000 * 100, 2))% of one core, memory $([math]::Round($first.PrivateMemorySize64 / 1MB)) MB"
 Start-Process $app -Wait
 Check 'only one at a time' ((Get-Process DeskSystem).Id -eq $first.Id)
 Check 'settings saved' (Test-Path "$env:APPDATA\DeskSystem\settings.ini")
