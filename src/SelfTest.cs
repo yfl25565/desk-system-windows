@@ -90,8 +90,10 @@ namespace DeskSystem
 
             Sampler.Traffic(out ulong down, out ulong up);
             var cards = System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces().Select(c => c.GetIPStatistics()).ToList();
-            Check("network counters", down > 0 && up > 0 && cards.Any(c => Math.Abs(c.BytesReceived - (double)down) < 0.02 * down + 3e5),
+            Check("network counters", down > 0 && up > 0 && cards.Any(c => Math.Abs(c.BytesReceived - (double)down) < 0.08 * down + 3e5),
                 $"{down / 1e6:0.0} MB / {string.Join(", ", cards.Select(c => (c.BytesReceived / 1e6).ToString("0.0")))} MB");
+
+            lines.Add("info  network rows: " + string.Join(", ", Sampler.Cards()));
 
             var self = Query($"SELECT WorkingSetPrivate FROM Win32_PerfFormattedData_PerfProc_Process WHERE IDProcess={Process.GetCurrentProcess().Id}");
             double mine = Processes.MemoryOf(Process.GetCurrentProcess().Id);

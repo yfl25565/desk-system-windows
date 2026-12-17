@@ -96,6 +96,22 @@ namespace DeskSystem
             return now;
         }
 
+        // 測試用：每張實體網路卡的名稱、位址最後兩碼、收到的位元組和封包數
+        public static List<string> Cards()
+        {
+            var found = new List<string>();
+            if (Native.GetIfTable2(out IntPtr table) != 0) return found;
+            for (int i = 0; i < Marshal.ReadInt32(table); i++)
+            {
+                IntPtr row = table + 8 + i * 1352;
+                if ((Marshal.ReadByte(row, 1152) & 3) != 1) continue;
+                int length = Marshal.ReadInt32(row, 1056);
+                found.Add($"{Marshal.PtrToStringUni(row + 542)} [{(length > 0 ? Marshal.ReadByte(row, 1059 + length).ToString("x2") : "-")}] {Marshal.ReadInt64(row, 1208)} B {Marshal.ReadInt64(row, 1216)} packets");
+            }
+            Native.FreeMibTable(table);
+            return found;
+        }
+
         // 只算真的網路卡，VPN 和虛擬網路的流量最後也會經過它們
         public static void Traffic(out ulong down, out ulong up)
         {
