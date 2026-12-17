@@ -375,12 +375,12 @@ namespace DeskSystem
             if (pressed == null) return;
             pressed = null;
             ReleaseMouseCapture();
-            if (dragging) Drop();
+            if (dragging) EndDrag();
             else Toggle();
         }
 
         // 拖到新的位置。放大時拖曳，縮回後就留在新位置
-        void Drop()
+        void EndDrag()
         {
             dragging = false;
             home = expanded ? new Point(Left, Top) : home + (new Point(Left, Top) - origin);
@@ -396,7 +396,7 @@ namespace DeskSystem
             Vector delta = new Point(x, y) - home;
             Left = origin.X + delta.X;
             Top = origin.Y + delta.Y;
-            Drop();
+            EndDrag();
         }
 
         public void StopSampling() => sampling?.Cancel();
