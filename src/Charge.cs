@@ -69,7 +69,7 @@ namespace DeskSystem
             count = Math.Max((int)Math.Round(1 / unit), (int)Math.Ceiling(hours / unit - 0.01));
         }
 
-        static string Line(double[] point) => string.Format(CultureInfo.InvariantCulture, "{0:0} {1:0.#}", point[0], point[1]);
+        static string Line(double[] point) => string.Format(CultureInfo.InvariantCulture, "{0:0} {1:0.#}", Math.Floor(point[0]), point[1]);
 
         static void Attempt(Action action)
         {
