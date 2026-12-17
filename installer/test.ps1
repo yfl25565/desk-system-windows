@@ -5,13 +5,17 @@ $app = "$env:LOCALAPPDATA\Programs\DeskSystem\DeskSystem.exe"
 $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 function Check($name, $ok) { if (-not $ok) { throw "FAIL $name" }; "ok    $name" }
 function Startup { (Get-ItemProperty $run -ErrorAction SilentlyContinue).DeskSystem }
-function Install { (Start-Process $setup '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/TASKS=startup' -Wait -PassThru).ExitCode }
+# 不用 -Wait，因為它連安裝程式啟動的程式也會一起等
+function Install {
+    $p = Start-Process $setup '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/TASKS=startup' -PassThru
+    if (-not $p.WaitForExit(60000)) { throw 'FAIL setup did not finish' }
+    $p.ExitCode
+}
 
 Check 'install' ((Install) -eq 0)
 Check 'program is there' (Test-Path $app)
 Check 'starts with Windows' ((Startup) -eq "`"$app`"")
 Check 'start menu' (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\系統狀態.lnk")
-if (-not (Get-Process DeskSystem -ErrorAction SilentlyContinue)) { Start-Process $app }
 Start-Sleep 5
 $first = Get-Process DeskSystem -ErrorAction SilentlyContinue
 if (-not $first) { Get-Content "$env:APPDATA\DeskSystem\error.log" -ErrorAction SilentlyContinue }
@@ -24,7 +28,8 @@ Check 'settings saved' (Test-Path "$env:APPDATA\DeskSystem\settings.ini")
 
 Check 'update while running' ((Install) -eq 0)
 Check 'settings kept' (Test-Path "$env:APPDATA\DeskSystem\settings.ini")
-if (-not (Get-Process DeskSystem -ErrorAction SilentlyContinue)) { Start-Process $app; Start-Sleep 3 }
+Start-Sleep 3
+Check 'running after update' (@(Get-Process DeskSystem -ErrorAction SilentlyContinue).Count -eq 1)
 
 Start-Process "$env:LOCALAPPDATA\Programs\DeskSystem\unins000.exe" '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait
 Start-Sleep 3
