@@ -16,7 +16,7 @@ namespace DeskSystem
     // 某一刻的所有數字
     sealed class Snapshot
     {
-        public double? Cpu, Heat, Gpu;
+        public double? Cpu, Ghz, Heat, Gpu;
         public double Memory, MemoryUsed, MemoryTotal, MemoryFree, Down, Up, Uptime;
         public double DiskSize, DiskFree, DiskPercent;
         public Battery Battery;
@@ -28,6 +28,10 @@ namespace DeskSystem
         const double BatteryInterval = 5, DiskInterval = 30, HealthInterval = 3600;
 
         readonly Counter thermal = new Counter(@"\Thermal Zone Information(*)\High Precision Temperature");
+        // 目前頻率是標示頻率的百分之幾，和工作管理員的算法一樣。超頻時會大於 100
+        readonly Counter speed = new Counter(@"\Processor Information(_Total)\% Processor Performance");
+        static readonly double ratedGhz = Convert.ToDouble(Microsoft.Win32.Registry.GetValue(
+            @"HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0", "~MHz", 0) ?? 0) / 1000;
         Counter gpu;
         long lastIdle, lastAll;
         double lastTime, batteryAt = -1e9, diskAt = -1e9, healthAt = -1e9;
@@ -68,6 +72,9 @@ namespace DeskSystem
             now.MemoryFree = memory.Available;
             now.MemoryUsed = now.MemoryTotal - now.MemoryFree;
             now.Memory = now.MemoryUsed / now.MemoryTotal * 100;
+
+            double percent = speed.Read().Select(item => item.Value).FirstOrDefault();
+            if (percent > 0 && ratedGhz > 0) now.Ghz = ratedGhz * percent / 100;
 
             now.Heat = ReadHeat();
             if (now.Heat == null) now.Gpu = ReadGpu();

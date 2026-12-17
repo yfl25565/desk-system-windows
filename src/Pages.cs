@@ -298,7 +298,8 @@ namespace DeskSystem
             string Speed(double n) => large ? Theme.Bytes(n) + "/s" : Theme.Bytes(n).Replace(" ", "").TrimEnd('B');
 
             Put("uptime", "開機 " + Theme.Duration(now.Uptime));
-            Put("cpu", now.Cpu == null ? "—" : Percent(now.Cpu.Value));
+            string clock = now.Ghz == null ? "" : large ? now.Ghz.Value.ToString("0.00") + " GHz　" : now.Ghz.Value.ToString("0.0") + "GHz ";
+            Put("cpu", now.Cpu == null ? "—" : clock + Percent(now.Cpu.Value));
             Put("memory", (large ? Theme.Bytes(now.MemoryUsed, 1024) + "　" : "") + Percent(now.Memory), now.Memory >= 90);
             if (UseGpu) Put("heat", Percent(now.Gpu.Value));
             else Put("heat", now.Heat == null ? "—" : Degrees(now.Heat.Value), now.Heat >= settings.Hot);

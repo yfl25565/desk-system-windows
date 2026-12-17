@@ -74,6 +74,10 @@ namespace DeskSystem
             Snapshot now = sampler.Read();
             Ranking ranking = processes.Read();
             Check("cpu under load", now.Cpu > 80 && now.Cpu <= 100, $"{now.Cpu:0}%");
+            var chip = Query("SELECT MaxClockSpeed FROM Win32_Processor");
+            double rated = Convert.ToDouble(chip["MaxClockSpeed"]) / 1000;
+            var speed = Query("SELECT PercentProcessorPerformance FROM Win32_PerfFormattedData_Counters_ProcessorInformation WHERE Name='_Total'");
+            Check("cpu speed", now.Ghz > rated * 0.3 && now.Ghz < rated * 2.5, $"{now.Ghz:0.00} GHz, rated {rated:0.00}, system says {speed["PercentProcessorPerformance"]}%");
             Check("top program is this one", ranking.Cpu[0].Name == "DeskSystem" && ranking.Cpu[0].Value > 60 && ranking.Cpu[0].Value <= 100.5,
                 string.Join(", ", ranking.Cpu.Select(u => $"{u.Name} {u.Value:0.0}%")));
             Check("five programs", ranking.Cpu.Count == 5 && ranking.Memory.Count == 5, string.Join(", ", ranking.Memory.Select(u => $"{u.Name} {u.Value / 1e6:0}MB")));
@@ -162,7 +166,7 @@ namespace DeskSystem
 
         static Snapshot Fake(int i, double heat = 48, double memory = 42, Battery battery = null) => new Snapshot
         {
-            Cpu = 25 + 18 * Math.Sin(i / 3.0) + i % 7 * 4, Memory = memory, MemoryTotal = 16.0 * (1L << 30), MemoryUsed = memory / 100 * 16 * (1L << 30),
+            Ghz = heat > 0 ? 3.42 : (double?)null, Cpu = 25 + 18 * Math.Sin(i / 3.0) + i % 7 * 4, Memory = memory, MemoryTotal = 16.0 * (1L << 30), MemoryUsed = memory / 100 * 16 * (1L << 30),
             MemoryFree = (1 - memory / 100) * 16 * (1L << 30), Heat = heat > 0 ? heat + 8 * Math.Sin(i / 8.0) : (double?)null, Gpu = heat > 0 ? (double?)null : 20 + 10 * Math.Sin(i / 5.0),
             Down = i > 20 && i < 30 ? 3e6 : 2e5 + i * 9e3, Up = 4e5 + 3e5 * Math.Sin(i / 2.0), Uptime = 9300, DiskSize = 476.0 * (1L << 30), DiskFree = 301.0 * (1L << 30), DiskPercent = 36.8,
             Battery = battery,
@@ -213,6 +217,7 @@ namespace DeskSystem
             Rect small = card.CardBounds;
             Check("small size", small.Width == 300 && small.Height % 10 == 0 && small.X == 60 && small.Y == 40, small.ToString());
             Fits(card, "small");
+            Check("small cpu", Text(card, "cpu").StartsWith("3.4GHz "), Text(card, "cpu"));
             card.Save(Shot("small"));
 
             card.Toggle();
@@ -227,6 +232,7 @@ namespace DeskSystem
             var rows = card.CurrentView.Cpu.Items.Concat(card.CurrentView.Memory.Items).ToList();
             Check("rankings shown", rows.All(r => r.Shown && r.Name.Opacity == 1 && r.Track.Opacity == 1 && r.Name.Text.Trim() != ""), string.Join(", ", rows.Select(r => r.Name.Text + " " + r.Value.Text)));
             Fits(card, "large");
+            Check("large cpu", Text(card, "cpu").StartsWith("3.42 GHz"), Text(card, "cpu"));
             Check("note: battery", Text(card, "batteryNote") == "還能用 5 小時 51 分 · 6.4 W · 健康度 98%", Text(card, "batteryNote"));
             card.Save(Shot("large"));
             Capture(Shot("screen"));
