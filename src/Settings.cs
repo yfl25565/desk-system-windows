@@ -20,6 +20,8 @@ namespace DeskSystem
             this.path = path;
         }
 
+        public string BatteryLog => Path.Combine(Path.GetDirectoryName(path), "battery.log");
+
         public static string DefaultPath => Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "DeskSystem", "settings.ini");
 

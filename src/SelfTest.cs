@@ -42,6 +42,7 @@ namespace DeskSystem
                     await Readings();
                     Batteries();
                     SettingsFile(folder);
+                    ChargeFile(folder);
                     await Interface(folder);
                 }
                 catch (Exception e)
@@ -134,6 +135,31 @@ namespace DeskSystem
             File.Delete(path);
         }
 
+        static void ChargeFile(string folder)
+        {
+            string path = Path.Combine(folder, "charge.log");
+            File.Delete(path);
+            var log = new ChargeLog(path);
+            log.Axis(out double unit, out int count);
+            Check("charge log new", log.Points.Count == 0 && unit == 0.1 && count == 10);
+            log.Add(81);
+            log.Add(80);        // 不到一分鐘，不記
+            Check("charge log kept", new ChargeLog(path).Points.Single()[1] == 81);
+            double now = ChargeLog.Now;
+            File.WriteAllLines(path, new[] { $"{now - 30000:0} 99", $"{now - 22000:0} 95", "x y", "", $"{now - 60:0} 400", $"{now - 600:0} 70", $"{now + 9000:0} 50" });
+            log = new ChargeLog(path);
+            log.Axis(out unit, out count);
+            Check("charge log trimmed", log.Points.Select(p => p[1]).SequenceEqual(new[] { 95.0, 70 }) && File.ReadAllLines(path).Length == 2 && unit == 0.5 && count == 12);
+            foreach (var (hours, expected, steps) in new[] { (0.3, 0.1, 10), (1.5, 0.2, 8), (2.9, 0.5, 6), (5.99, 0.5, 12) })
+            {
+                log.Points.Clear();
+                log.Points.Add(new[] { now - hours * 3600, 90 });
+                log.Axis(out unit, out count);
+                Check($"charge axis {hours}h", unit == expected && count == steps, $"{unit} x {count}");
+            }
+            File.Delete(path);
+        }
+
         static Snapshot Fake(int i, double heat = 48, double memory = 42, Battery battery = null) => new Snapshot
         {
             Cpu = 25 + 18 * Math.Sin(i / 3.0) + i % 7 * 4, Memory = memory, MemoryTotal = 16.0 * (1L << 30), MemoryUsed = memory / 100 * 16 * (1L << 30),
@@ -176,7 +202,13 @@ namespace DeskSystem
             string Shot(string name) => Path.Combine(folder, name + ".png");
 
             var battery = Sampler.Describe(false, false, 67, 6.4, 37.5, 55.7, 98);
+            void Charge(double hours)
+            {
+                card.Charge.Points.Clear();
+                for (int i = 0; i < 60; i++) card.Charge.Points.Add(new[] { ChargeLog.Now - hours * 3600 * (1 - i / 60.0), i < 20 ? 60 + i : 79 - (i - 20) * 0.3 });
+            }
             for (int i = 0; i < 50; i++) card.Show(Fake(i, battery: battery));
+            Charge(2.9);
             await Task.Delay(700);
             Rect small = card.CardBounds;
             Check("small size", small.Width == 300 && small.Height % 10 == 0 && small.X == 60 && small.Y == 40, small.ToString());
@@ -191,13 +223,21 @@ namespace DeskSystem
             }
             card.Toggle();      // 動畫途中再點，不應該有反應
             await Task.Delay(1300);
-            Check("expanded", card.Expanded && !card.Moving && Same(card.CardBounds, 60, 40, small.Width * 2, small.Height * 2), card.CardBounds.ToString());
+            Check("expanded", card.Expanded && !card.Moving && Same(card.CardBounds, 60, 40, small.Width * 2, small.Height * 2 + 100), card.CardBounds.ToString());
             var rows = card.CurrentView.Cpu.Items.Concat(card.CurrentView.Memory.Items).ToList();
             Check("rankings shown", rows.All(r => r.Shown && r.Name.Opacity == 1 && r.Track.Opacity == 1 && r.Name.Text.Trim() != ""), string.Join(", ", rows.Select(r => r.Name.Text + " " + r.Value.Text)));
             Fits(card, "large");
             Check("note: battery", Text(card, "batteryNote") == "還能用 5 小時 51 分 · 6.4 W · 健康度 98%", Text(card, "batteryNote"));
             card.Save(Shot("large"));
             Capture(Shot("screen"));
+            Check("note: charge", Text(card, "chargeNote") == "電量變化（每格 0.5 小時）" && Text(card, "chargeRangeNote") == "60% → 67%", Text(card, "chargeNote") + " " + Text(card, "chargeRangeNote"));
+            foreach (double hours in new[] { 0.3, 1.5, 7 })
+            {
+                Charge(hours);
+                card.Show(Fake(50, battery: battery));
+                await Task.Delay(100);
+                card.Save(Shot("charge" + hours.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+            }
 
             card.Show(Fake(51, 91, 93, Sampler.Describe(false, false, 15, 8, 8, 50, 88)));
             await Task.Delay(700);
@@ -262,6 +302,7 @@ namespace DeskSystem
             await Stacking(card, Shot("showdesktop"));
             card.Close();
             File.Delete(ini);
+            File.Delete(settings.BatteryLog);
         }
 
         // 開著其他視窗時在它下面，顯示桌面時要看得到

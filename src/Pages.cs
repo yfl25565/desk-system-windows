@@ -13,6 +13,7 @@ namespace DeskSystem
         public readonly Dictionary<string, TextBlock> Texts = new Dictionary<string, TextBlock>();
         public readonly Dictionary<string, Border> Fills = new Dictionary<string, Border>();
         public readonly List<Chart> Charts = new List<Chart>();
+        public ChargeChart Charge;
         public Rows Cpu, Memory;
     }
 
@@ -35,10 +36,14 @@ namespace DeskSystem
     {
         const double CardWidth = 300, Padding1 = 14, Zoom = 2, Grid10 = 10;
         const double BatteryLow = 20;
+        const double ChargeHeight = 100;    // 放大後，電量曲線那一段多高
 
         double zoom = 1;        // 正在畫的內容要放大幾倍
         Size small;             // 縮回時的大小
         double expandedZoom = Zoom;
+
+        // 放大頁相當於小卡片的多大。有電池的話，比等比例放大再高一些
+        double LargeHeight => small.Height + (builtWithBattery ? ChargeHeight * settings.Scale / Zoom : 0);
         View smallView, largeView;
 
         double Px(double n) => Math.Round(n * settings.Scale * zoom);
@@ -209,7 +214,7 @@ namespace DeskSystem
         {
             var view = largeView = new View();
             detail.Children.Clear();
-            double width = Math.Round(small.Width * expandedZoom), height = Math.Round(small.Height * expandedZoom);
+            double width = Math.Round(small.Width * expandedZoom), height = Math.Round(LargeHeight * expandedZoom);
             zoom = expandedZoom / Zoom;     // 螢幕放不下兩倍時，內容也一起縮
             double padding = Px(Padding1 * Zoom), inner = width - 2 * padding, gap = Px(28), half = Math.Floor((inner - gap) / 2);
             detail.Width = inner;
@@ -225,6 +230,16 @@ namespace DeskSystem
                 new StackPanel { Orientation = Orientation.Horizontal, Children = { uptime, close } }, Px(28)));
             Charts(detail, view, inner, gap, 0, 14, 17, 11, 12);
             Meters(detail, view, inner, gap, 14, 17, 11, 10, 12);
+
+            if (builtWithBattery)
+            {
+                var title = view.Texts["chargeNote"] = Label(" ", 12, Theme.Ink2);
+                var range = view.Texts["chargeRangeNote"] = Label(" ", 12, Theme.Ink2);
+                detail.Children.Add(Line(title, range, Px(18), Px(12)));
+                view.Charge = Keyed(new ChargeChart { Width = inner, Height = Px(ChargeHeight - 12 - 18 - 4), Margin = new Thickness(0, Px(4), 0, 0), Log = charge,
+                    Latest = () => now?.Battery?.Percent, Stroke = Math.Max(1, Px(1.4)), FontSize = Math.Max(1, Px(11)) }, "box", "battery:history");
+                detail.Children.Add(view.Charge);
+            }
 
             view.Cpu = new Rows();
             view.Memory = new Rows();
@@ -312,6 +327,13 @@ namespace DeskSystem
             foreach (var chart in view.Charts) chart.InvalidateVisual();
             if (!large) return;
 
+            if (view.Charge != null && now.Battery != null && charge.Points.Count > 0)
+            {
+                charge.Axis(out double unit, out _);
+                Put("chargeNote", $"電量變化（每格 {unit:0.0} 小時）");
+                Put("chargeRangeNote", $"{Percent(charge.Points[0][1])} → {Percent(now.Battery.Percent)}");
+                view.Charge.InvalidateVisual();
+            }
             string Stats(Func<Snapshot, double?> value, Func<double, string> format)
             {
                 var values = history.Select(value).Where(v => v != null).Select(v => v.Value).ToList();

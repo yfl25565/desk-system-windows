@@ -22,6 +22,7 @@ namespace DeskSystem
         readonly Settings settings;
         readonly Sampler sampler = new Sampler();
         readonly List<Snapshot> history = new List<Snapshot>();
+        readonly ChargeLog charge;
         Snapshot now;
         Ranking ranking;
         bool builtWithBattery, builtWithGpu;
@@ -49,6 +50,7 @@ namespace DeskSystem
         public Card(Settings settings)
         {
             this.settings = settings;
+            charge = new ChargeLog(settings.BatteryLog);
             Title = "系統狀態";
             WindowStyle = WindowStyle.None;
             AllowsTransparency = true;
@@ -147,6 +149,7 @@ namespace DeskSystem
         public void Show(Snapshot next)
         {
             now = next;
+            if (next.Battery != null) charge.Add(next.Battery.Percent);
             if (next.Cpu != null)
             {
                 history.Add(next);
@@ -213,9 +216,9 @@ namespace DeskSystem
         {
             Rect area = WorkArea();
             home = new Point(Math.Max(area.X, Math.Min(home.X, area.Right - small.Width)), Math.Max(area.Y, Math.Min(home.Y, area.Bottom - small.Height)));
-            expandedZoom = Math.Min(Zoom, Math.Min(area.Width / small.Width, area.Height / small.Height));
+            expandedZoom = Math.Min(Zoom, Math.Min(area.Width / small.Width, area.Height / LargeHeight));
             Width = Math.Round(small.Width * expandedZoom);
-            Height = Math.Round(small.Height * expandedZoom);
+            Height = Math.Round(LargeHeight * expandedZoom);
             origin = new Point(Math.Max(area.X, Math.Min(home.X, area.Right - Width)), Math.Max(area.Y, Math.Min(home.Y, area.Bottom - Height)));
             Left = origin.X;
             Top = origin.Y;
@@ -401,6 +404,7 @@ namespace DeskSystem
 
         public void StopSampling() => sampling?.Cancel();
 
+        public ChargeLog Charge => charge;
         public View CurrentView => expanded ? largeView : smallView;
         public IntPtr Handle => handle;
         public bool Raised => raised;
@@ -508,6 +512,10 @@ namespace DeskSystem
             backdrop.Visibility = Visibility.Visible;
             Motion.Set(backdrop, OpacityProperty, opening ? 0 : 1);
             Motion.Ease(backdrop, OpacityProperty, opening ? 1 : 0);
+            // 放大頁可能比小卡片的比例高，底色的高度要從小卡片的開始長
+            double part = small.Height / LargeHeight;
+            Motion.Set(Motion.Scale(backdrop), ScaleTransform.ScaleYProperty, opening ? part : 1);
+            Motion.Ease(Motion.Scale(backdrop), ScaleTransform.ScaleYProperty, opening ? 1 : part);
             UpdateLayout();     // 先排好版才有位置
             SetStage(1, new Vector());
             Motion.Run(oldPage, newPage, stage);
