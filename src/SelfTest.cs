@@ -63,14 +63,16 @@ namespace DeskSystem
         {
             var sampler = new Sampler();
             var processes = new Processes();
-            sampler.Read();
-            processes.Read();
-            // 讓所有核心忙一秒
-            int until = Environment.TickCount + 1200;
-            await Task.WhenAll(Enumerable.Range(0, Environment.ProcessorCount).Select(i => Task.Factory.StartNew(() =>
+            // 讓所有核心忙著，忙起來之後才開始量
+            int until = Environment.TickCount + 2000;
+            var load = Task.WhenAll(Enumerable.Range(0, Environment.ProcessorCount).Select(i => Task.Factory.StartNew(() =>
             {
                 while (Environment.TickCount < until) Thread.SpinWait(1000);
             }, TaskCreationOptions.LongRunning)));
+            await Task.Delay(500);
+            sampler.Read();
+            processes.Read();
+            await Task.Delay(1000);
             Snapshot now = sampler.Read();
             Ranking ranking = processes.Read();
             Check("cpu under load", now.Cpu > 80 && now.Cpu <= 100, $"{now.Cpu:0}%");
@@ -81,6 +83,8 @@ namespace DeskSystem
             Check("top program is this one", ranking.Cpu[0].Name == "DeskSystem" && ranking.Cpu[0].Value > 60 && ranking.Cpu[0].Value <= 100.5,
                 string.Join(", ", ranking.Cpu.Select(u => $"{u.Name} {u.Value:0.0}%")));
             Check("five programs", ranking.Cpu.Count == 5 && ranking.Memory.Count == 5, string.Join(", ", ranking.Memory.Select(u => $"{u.Name} {u.Value / 1e6:0}MB")));
+            await load;
+            sampler.Read();
             await Task.Delay(1500);
             Check("cpu after load", sampler.Read().Cpu < 80, "");
 
