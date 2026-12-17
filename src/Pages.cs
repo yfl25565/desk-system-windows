@@ -300,7 +300,10 @@ namespace DeskSystem
             Put("uptime", "開機 " + Theme.Duration(now.Uptime));
             string clock = now.Ghz == null ? "" : large ? now.Ghz.Value.ToString("0.00") + " GHz　" : now.Ghz.Value.ToString("0.0") + "GHz ";
             Put("cpu", now.Cpu == null ? "—" : clock + Percent(now.Cpu.Value));
-            Put("memory", (large ? Theme.Bytes(now.MemoryUsed, 1024) + "　" : "") + Percent(now.Memory), now.Memory >= 90);
+            string used = Theme.Bytes(now.MemoryUsed, 1024);
+            bool full = now.Memory >= 90;
+            // 小卡片多了警示符號就放不下百分比
+            Put("memory", large ? used + "　" + Percent(now.Memory) : used.Replace(" ", "") + (full ? "" : " " + Percent(now.Memory)), full);
             if (UseGpu) Put("heat", Percent(now.Gpu.Value));
             else Put("heat", now.Heat == null ? "—" : Degrees(now.Heat.Value), now.Heat >= settings.Hot);
             Put("network", now.Cpu == null ? "—" : $"↓ {Speed(now.Down)}{(large ? "　" : " ")}↑ {Speed(now.Up)}");

@@ -218,7 +218,13 @@ namespace DeskSystem
             Check("small size", small.Width == 300 && small.Height % 10 == 0 && small.X == 60 && small.Y == 40, small.ToString());
             Fits(card, "small");
             Check("small cpu", Text(card, "cpu").StartsWith("3.4GHz "), Text(card, "cpu"));
+            Check("small memory", Text(card, "memory") == "6.7GB 42%", Text(card, "memory"));
             card.Save(Shot("small"));
+            card.Show(Fake(49, 91, 93, battery));
+            await Task.Delay(100);
+            Fits(card, "small alerts");
+            card.Save(Shot("small-alerts"));
+            card.Show(Fake(49, battery: battery));
 
             card.Toggle();
             foreach (int ms in new[] { 120, 260, 420 })
