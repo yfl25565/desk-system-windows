@@ -1,0 +1,180 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+
+namespace DeskSystem
+{
+    sealed class Battery
+    {
+        public bool Charging, Discharging, OnPower;
+        public double Percent, Watts;
+        public double? Health, Seconds;
+    }
+
+    // 某一刻的所有數字
+    sealed class Snapshot
+    {
+        public double? Cpu, Heat, Gpu;
+        public double Memory, MemoryUsed, MemoryTotal, MemoryFree, Down, Up, Uptime;
+        public double DiskSize, DiskFree, DiskPercent;
+        public Battery Battery;
+    }
+
+    // 讀取系統資料，都不需要系統管理員權限
+    sealed class Sampler
+    {
+        const double BatteryInterval = 5, DiskInterval = 30, HealthInterval = 3600;
+
+        readonly Counter thermal = new Counter(@"\Thermal Zone Information(*)\High Precision Temperature");
+        Counter gpu;
+        long lastIdle, lastAll;
+        double lastTime, batteryAt = -1e9, diskAt = -1e9, healthAt = -1e9;
+        ulong lastDown, lastUp;
+        bool started;
+        double? health;
+        readonly Queue<double> watts = new Queue<double>();     // 最近幾次的功率，平均後才拿來估時間
+        bool wasCharging;
+        Battery battery;
+        double diskSize, diskFree;
+
+        public static double Now => Native.GetTickCount64() / 1000.0;
+
+        public void Restart()
+        {
+            started = false;
+        }
+
+        public Snapshot Read()
+        {
+            var now = new Snapshot { Uptime = Now };
+            double time = System.Diagnostics.Stopwatch.GetTimestamp() / (double)System.Diagnostics.Stopwatch.Frequency;
+            Native.GetSystemTimes(out long idle, out long kernel, out long user);
+            long all = kernel + user;       // kernel 已經包含 idle
+            Traffic(out ulong down, out ulong up);
+            if (started && all > lastAll && time > lastTime)
+            {
+                now.Cpu = Math.Max(0, Math.Min(100, 100 - (idle - lastIdle) * 100.0 / (all - lastAll)));
+                // 網路卡拔掉時累計值會變小
+                now.Down = down > lastDown ? (down - lastDown) / (time - lastTime) : 0;
+                now.Up = up > lastUp ? (up - lastUp) / (time - lastTime) : 0;
+            }
+            (lastIdle, lastAll, lastTime, lastDown, lastUp, started) = (idle, all, time, down, up, true);
+
+            var memory = new Native.MemoryStatus { Length = (uint)Marshal.SizeOf(typeof(Native.MemoryStatus)) };
+            Native.GlobalMemoryStatusEx(ref memory);
+            now.MemoryTotal = Math.Max(1, memory.Total);
+            now.MemoryFree = memory.Available;
+            now.MemoryUsed = now.MemoryTotal - now.MemoryFree;
+            now.Memory = now.MemoryUsed / now.MemoryTotal * 100;
+
+            now.Heat = ReadHeat();
+            if (now.Heat == null) now.Gpu = ReadGpu();
+
+            if (time - batteryAt >= BatteryInterval)
+            {
+                batteryAt = time;
+                battery = ReadBattery(time);
+            }
+            now.Battery = battery;
+            if (time - diskAt >= DiskInterval)
+            {
+                diskAt = time;
+                try
+                {
+                    var drive = new DriveInfo(Path.GetPathRoot(Environment.SystemDirectory));
+                    (diskSize, diskFree) = (drive.TotalSize, drive.AvailableFreeSpace);
+                }
+                catch (IOException)
+                {
+                    // 沿用上次的
+                }
+            }
+            (now.DiskSize, now.DiskFree) = (diskSize, diskFree);
+            now.DiskPercent = diskSize > 0 ? (diskSize - diskFree) / diskSize * 100 : 0;
+            return now;
+        }
+
+        // 只算真的網路卡，VPN 和虛擬網路的流量最後也會經過它們
+        public static void Traffic(out ulong down, out ulong up)
+        {
+            down = up = 0;
+            if (Native.GetIfTable2(out IntPtr table) != 0) return;
+            try
+            {
+                int count = Marshal.ReadInt32(table);
+                for (int i = 0; i < count; i++)
+                {
+                    IntPtr row = table + 8 + i * 1352;      // MIB_IF_ROW2
+                    int flags = Marshal.ReadByte(row, 1152);
+                    if ((flags & 1) == 0 || (flags & 2) != 0) continue;     // 不是硬體，或只是掛在上面的篩選器
+                    down += (ulong)Marshal.ReadInt64(row, 1208);
+                    up += (ulong)Marshal.ReadInt64(row, 1280);
+                }
+            }
+            finally
+            {
+                Native.FreeMibTable(table);
+            }
+        }
+
+        // 主機板回報的溫度。很多電腦沒有提供，或有好幾個位置，取最高的
+        double? ReadHeat()
+        {
+            var values = thermal.Read().Select(zone => zone.Value / 10 - 273.15).Where(c => c > 1 && c < 130).ToList();
+            return values.Count > 0 ? values.Max() : (double?)null;
+        }
+
+        // 和工作管理員一樣，取最忙的那個引擎
+        double? ReadGpu()
+        {
+            if (gpu == null) gpu = new Counter(@"\GPU Engine(*)\Utilization Percentage");
+            var engines = new Dictionary<string, double>();
+            foreach (var item in gpu.Read())
+            {
+                // pid_1234_luid_0x0_0x1_phys_0_eng_0_engtype_3D
+                int start = item.Key.IndexOf("luid_", StringComparison.Ordinal);
+                if (start < 0) continue;
+                string engine = item.Key.Substring(start);
+                engines.TryGetValue(engine, out double sum);
+                engines[engine] = sum + item.Value;
+            }
+            return engines.Count > 0 ? Math.Min(100, engines.Values.Max()) : (double?)null;
+        }
+
+        Battery ReadBattery(double time)
+        {
+            if (!Native.GetSystemPowerStatus(out var power) || (power.BatteryFlag & 128) != 0 || power.Percent > 100) return null;
+            if (time - healthAt >= HealthInterval)
+            {
+                healthAt = time;
+                var all = Native.BatteryCapacities();
+                double design = all.Sum(one => (double)one[0]);
+                health = design > 0 ? Math.Min(100, all.Sum(one => (double)one[1]) / design * 100) : (double?)null;
+            }
+            bool known = Native.CallNtPowerInformation(5, IntPtr.Zero, 0, out var state, Marshal.SizeOf(typeof(Native.BatteryState))) == 0
+                && state.Present != 0;
+            bool charging = known ? state.Charging != 0 : (power.BatteryFlag & 8) != 0;
+            if (charging != wasCharging) watts.Clear();
+            wasCharging = charging;
+            // 最高位是 1 而且其他都是 0，代表不知道
+            double rate = known && state.Rate != int.MinValue ? Math.Abs((double)state.Rate) / 1000 : 0;
+            watts.Enqueue(rate);
+            if (watts.Count > 12) watts.Dequeue();
+            return Describe(charging, power.AcLine == 1, power.Percent, watts.Average(), known ? state.Remaining / 1000.0 : 0,
+                known ? state.Max / 1000.0 : 0, health);
+        }
+
+        public static Battery Describe(bool charging, bool onPower, double percent, double watts, double remaining, double full, double? health)
+        {
+            bool discharging = !charging && !onPower;
+            double left = charging ? full - remaining : remaining;
+            return new Battery
+            {
+                Charging = charging, Discharging = discharging, OnPower = onPower, Percent = percent, Watts = watts, Health = health,
+                Seconds = (charging || discharging) && watts > 0.1 && left > 0 ? left / watts * 3600 : (double?)null,
+            };
+        }
+    }
+}
