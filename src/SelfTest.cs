@@ -63,11 +63,14 @@ namespace DeskSystem
         {
             var sampler = new Sampler();
             var processes = new Processes();
-            // 讓所有核心忙著，忙起來之後才開始量
-            int until = Environment.TickCount + 2000;
+            // 第一次讀取要初始化，比較久，先做掉
+            sampler.Read();
+            processes.Read();
+            // 讓所有核心忙著，忙起來之後才開始量，量完才停
+            bool busy = true;
             var load = Task.WhenAll(Enumerable.Range(0, Environment.ProcessorCount).Select(i => Task.Factory.StartNew(() =>
             {
-                while (Environment.TickCount < until) Thread.SpinWait(1000);
+                while (Volatile.Read(ref busy)) Thread.SpinWait(1000);
             }, TaskCreationOptions.LongRunning)));
             await Task.Delay(500);
             sampler.Read();
@@ -75,6 +78,7 @@ namespace DeskSystem
             await Task.Delay(1000);
             Snapshot now = sampler.Read();
             Ranking ranking = processes.Read();
+            Volatile.Write(ref busy, false);
             Check("cpu under load", now.Cpu > 80 && now.Cpu <= 100, $"{now.Cpu:0}%");
             var chip = Query("SELECT MaxClockSpeed FROM Win32_Processor");
             double rated = Convert.ToDouble(chip["MaxClockSpeed"]) / 1000;
