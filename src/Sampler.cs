@@ -104,13 +104,24 @@ namespace DeskSystem
             try
             {
                 int count = Marshal.ReadInt32(table);
+                var cards = new Dictionary<string, ulong[]>();
                 for (int i = 0; i < count; i++)
                 {
                     IntPtr row = table + 8 + i * 1352;      // MIB_IF_ROW2
                     int flags = Marshal.ReadByte(row, 1152);
                     if ((flags & 1) == 0 || (flags & 2) != 0) continue;     // 不是硬體，或只是掛在上面的篩選器
-                    down += (ulong)Marshal.ReadInt64(row, 1208);
-                    up += (ulong)Marshal.ReadInt64(row, 1280);
+                    // 實體位址相同的是同一份流量，只算一次
+                    var address = new byte[Math.Min(32, Marshal.ReadInt32(row, 1056))];
+                    Marshal.Copy(row + 1060, address, 0, address.Length);
+                    string key = address.Length > 0 ? BitConverter.ToString(address) : "row" + i;
+                    if (!cards.TryGetValue(key, out ulong[] sum)) sum = cards[key] = new ulong[2];
+                    sum[0] = Math.Max(sum[0], (ulong)Marshal.ReadInt64(row, 1208));
+                    sum[1] = Math.Max(sum[1], (ulong)Marshal.ReadInt64(row, 1280));
+                }
+                foreach (ulong[] sum in cards.Values)
+                {
+                    down += sum[0];
+                    up += sum[1];
                 }
             }
             finally

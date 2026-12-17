@@ -52,7 +52,7 @@ namespace DeskSystem
 
         static T Keyed<T>(T element, string kind, string key) where T : FrameworkElement
         {
-            element.Tag = new Mark { Kind = kind, Key = key };
+            element.Tag = new Mark { Kind = kind, Key = key, Right = key == "uptime" || key.EndsWith(":value") };
             return element;
         }
 

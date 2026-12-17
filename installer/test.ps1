@@ -13,7 +13,8 @@ Check 'starts with Windows' ((Startup) -eq "`"$app`"")
 Check 'start menu' (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\系統狀態.lnk")
 if (-not (Get-Process DeskSystem -ErrorAction SilentlyContinue)) { Start-Process $app }
 Start-Sleep 5
-$first = Get-Process DeskSystem
+$first = Get-Process DeskSystem -ErrorAction SilentlyContinue
+if (-not $first) { Get-Content "$env:APPDATA\DeskSystem\error.log" -ErrorAction SilentlyContinue }
 Check 'running' ($first.Count -eq 1)
 $cpu = $first.CPU; Start-Sleep 20; $first.Refresh()
 "info  cpu $([math]::Round(($first.CPU - $cpu) / 20 * 100, 2))% of one core, memory $([math]::Round($first.PrivateMemorySize64 / 1MB)) MB"

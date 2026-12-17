@@ -13,6 +13,7 @@ namespace DeskSystem
     {
         public string Kind, Key;        // Kind：text 文字、box 方塊、track 裡面有填色的橫條
         public bool Hidden;             // 還沒有資料，先不要出現
+        public bool Right;              // 靠右的文字，移動時對齊右邊
     }
 
     // 元件移動的動畫
@@ -132,6 +133,7 @@ namespace DeskSystem
                     {
                         // 文字以字級算比例，以左邊和垂直中心對齊
                         double scale = from.Font / part.Font;
+                        if (part.Mark.Right) x = (from.Bounds.Right - part.Bounds.X - part.Bounds.Width * scale) / unit;
                         double middle = from.Bounds.Y + from.Bounds.Height / 2;
                         Place(element, scale, scale, x, (middle - part.Bounds.Y - part.Bounds.Height * scale / 2) / unit, opacity);
                     }

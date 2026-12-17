@@ -1,5 +1,5 @@
 using System;
-using System.Linq;
+using System.IO;
 using System.Threading;
 using System.Windows;
 
@@ -7,6 +7,19 @@ namespace DeskSystem
 {
     static class Program
     {
+        // 意外結束時留下原因，方便回報
+        static void Log(object error)
+        {
+            try
+            {
+                File.WriteAllText(Path.Combine(Path.GetDirectoryName(Settings.DefaultPath), "error.log"), DateTime.Now + Environment.NewLine + error);
+            }
+            catch (IOException)
+            {
+                // 寫不了就算了
+            }
+        }
+
         [STAThread]
         static int Main(string[] args)
         {
@@ -22,8 +35,9 @@ namespace DeskSystem
                     return 0;
                 }
                 var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+                AppDomain.CurrentDomain.UnhandledException += (a, b) => Log(b.ExceptionObject);
                 var card = new Card(Settings.Load(Settings.DefaultPath));
-                card.Start();
+                app.Startup += (a, b) => card.Start();      // 要等 app.Run 之後，背景讀完的資料才回得到畫面
                 var waiter = ThreadPool.RegisterWaitForSingleObject(show, (a, b) => card.Dispatcher.BeginInvoke(new Action(() =>
                 {
                     card.Rebuild();     // 順便把跑到螢幕外的拉回來
