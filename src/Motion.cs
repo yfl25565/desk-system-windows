@@ -109,7 +109,8 @@ namespace DeskSystem
         }
 
         // 讓新頁的元件從舊頁相對應的位置出發
-        public static void Run(FrameworkElement oldPage, FrameworkElement newPage, Visual stage)
+        // late：在這個位置右邊的元件晚一點出現，等放大中的底色拉過去
+        public static void Run(FrameworkElement oldPage, FrameworkElement newPage, Visual stage, double late = double.PositiveInfinity)
         {
             List<Part> before = Parts(oldPage, stage), after = Parts(newPage, stage);
             var byKey = new Dictionary<string, Part>();
@@ -122,7 +123,7 @@ namespace DeskSystem
             {
                 FrameworkElement element = part.Element;
                 double unit = part.Bounds.Height / element.ActualHeight;       // 小卡片本身有放大，位移要換算
-                double wave = Stagger * Math.Min(1, part.Bounds.Y / bottom), opacity = part.Mark.Hidden ? 0 : 1;
+                double wave = part.Bounds.X >= late ? Stagger + 20 : Stagger * Math.Min(1, part.Bounds.Y / bottom), opacity = part.Mark.Hidden ? 0 : 1;
                 Part from = null;
                 if (part.Mark.Key != null) byKey.TryGetValue(part.Mark.Key, out from);
                 if (from != null)

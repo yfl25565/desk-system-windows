@@ -520,7 +520,8 @@ namespace DeskSystem
             Motion.Ease(Motion.Scale(backdrop), ScaleTransform.ScaleXProperty, opening ? 1 : narrow);
             UpdateLayout();     // 先排好版才有位置
             SetStage(1, new Vector());
-            Motion.Run(oldPage, newPage, stage);
+            // 底色從小卡片的寬度往右拉開，右邊那一欄等它拉過去再出現
+            Motion.Run(oldPage, newPage, stage, opening ? small.Width * expandedZoom - 1 : double.PositiveInfinity);
             SetStage(scale, shift);
             Motion.Ease(Motion.Scale(stage), ScaleTransform.ScaleXProperty, toScale);
             Motion.Ease(Motion.Scale(stage), ScaleTransform.ScaleYProperty, toScale);

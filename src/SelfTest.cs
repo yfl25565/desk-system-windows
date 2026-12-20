@@ -254,6 +254,11 @@ namespace DeskSystem
             {
                 await Task.Delay(ms == 120 ? 120 : 140);
                 card.Save(Shot("opening" + ms));
+                if (ms == 120)
+                {
+                    var bar = (FrameworkElement)card.CurrentView.Side.HeatRows[0].Fill.Parent;
+                    Check("side column waits", bar.Opacity < 0.05, bar.Opacity.ToString("0.00"));
+                }
             }
             card.Toggle();      // 動畫途中再點，不應該有反應
             await Task.Delay(1300);
