@@ -69,3 +69,5 @@ Check 'files removed' (-not (Test-Path (Split-Path $app)) -and -not (Test-Path "
 Check 'startup removed' ($null -eq (Startup))
 schtasks /query /tn DeskSystem 2>$null | Out-Null
 Check 'task removed' ($LASTEXITCODE -ne 0)
+
+exit 0     # 上面最後一個 schtasks 本來就該失敗，別把它的結束碼當成測試結果
