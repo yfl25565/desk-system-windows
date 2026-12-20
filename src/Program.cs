@@ -26,8 +26,33 @@ namespace DeskSystem
             int test = Array.IndexOf(args, "--selftest");
             if (test >= 0 && test + 1 < args.Length) return SelfTest.Run(args[test + 1]);
 
-            using (var mutex = new Mutex(true, "DeskSystem-Instance", out bool isFirst))
-            using (var show = new EventWaitHandle(false, EventResetMode.AutoReset, "DeskSystem-Show"))
+            // 安裝程式和移除程式用的指令
+            if (args.Length > 0)
+            {
+                switch (args[0])
+                {
+                    case "--setup-sensors": return Elevation.Setup(args.Length > 1 ? args[1] : null);
+                    case "--setup-sensors-admin": return args.Length > 1 ? Elevation.SetupElevated(args[1], args.Length > 2 ? args[2] : null) : 2;
+                    case "--remove-sensors": return Elevation.Remove();
+                    case "--quit": return Elevation.Quit();
+                }
+            }
+            // 選了「讀取更多溫度」：一般權限啟動時，轉給管理員權限的排程
+            if (!Hardware.Elevated && Elevation.TaskExists() && Elevation.RunTask()) return 0;
+
+            Mutex mutex;
+            bool isFirst;
+            try
+            {
+                mutex = Elevation.CreateInstance(out isFirst);
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return 0;       // 管理員權限的卡片已經在執行了
+            }
+            using (mutex)
+            using (var show = Elevation.CreateEvent(Elevation.ShowName))
+            using (var quit = Elevation.CreateEvent(Elevation.QuitName))
             {
                 if (!isFirst)
                 {
@@ -43,8 +68,10 @@ namespace DeskSystem
                     card.Rebuild();     // 順便把跑到螢幕外的拉回來
                     card.Raise();
                 })), null, -1, false);
+                var quitter = ThreadPool.RegisterWaitForSingleObject(quit, (a, b) => card.Dispatcher.BeginInvoke(new Action(card.Close)), null, -1, true);
                 app.Run();
                 waiter.Unregister(null);
+                quitter.Unregister(null);
                 return 0;
             }
         }

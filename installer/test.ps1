@@ -13,8 +13,8 @@ function Screenshot($name) {
     $image.Save("$PSScriptRoot\..\out\test\$name.png")
 }
 # 不用 -Wait，因為它連安裝程式啟動的程式也會一起等
-function Install {
-    $p = Start-Process $setup '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/TASKS=startup' -PassThru
+function Install($tasks = 'startup') {
+    $p = Start-Process $setup '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/TASKS=$tasks", '/LOG=out\test\setup.log' -PassThru
     if (-not $p.WaitForExit(60000)) { throw 'FAIL setup did not finish' }
     $p.ExitCode
 }
@@ -43,8 +43,29 @@ Check 'settings kept' (Test-Path "$env:APPDATA\DeskSystem\settings.ini")
 Start-Sleep 3
 Check 'running after update' (@(Get-Process DeskSystem -ErrorAction SilentlyContinue).Count -eq 1)
 
+# 讀取更多溫度：下載並安裝 PawnIO、建排程
+Check 'install with sensors' ((Install 'startup,sensors') -eq 0)
+Start-Sleep 3
+schtasks /query /tn DeskSystem | Out-Null
+Check 'task created' ($LASTEXITCODE -eq 0)
+"info  pawnio service: $((Get-Service PawnIO -ErrorAction SilentlyContinue).Status)"
+Check 'running with sensors' (@(Get-Process DeskSystem -ErrorAction SilentlyContinue).Count -eq 1)
+Check 'library installed' (Test-Path (Join-Path (Split-Path $app) 'LibreHardwareMonitorLib.dll'))
+$quit = Start-Process $app '--quit' -PassThru
+Check 'quit finished' ($quit.WaitForExit(15000))
+Start-Sleep 1
+Check 'quit stops it' (-not (Get-Process DeskSystem -ErrorAction SilentlyContinue))
+Start-Process $app
+Start-Sleep 4
+Check 'starts again' (@(Get-Process DeskSystem -ErrorAction SilentlyContinue).Count -eq 1)
+Check 'update with sensors' ((Install 'startup,sensors') -eq 0)
+Start-Sleep 3
+Check 'running after sensors update' (@(Get-Process DeskSystem -ErrorAction SilentlyContinue).Count -eq 1)
+
 Start-Process "$env:LOCALAPPDATA\Programs\DeskSystem\unins000.exe" '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait
 Start-Sleep 3
 Check 'stopped' (-not (Get-Process DeskSystem -ErrorAction SilentlyContinue))
 Check 'files removed' (-not (Test-Path (Split-Path $app)) -and -not (Test-Path "$env:APPDATA\DeskSystem"))
 Check 'startup removed' ($null -eq (Startup))
+schtasks /query /tn DeskSystem 2>$null | Out-Null
+Check 'task removed' ($LASTEXITCODE -ne 0)

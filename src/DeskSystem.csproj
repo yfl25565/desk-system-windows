@@ -22,4 +22,8 @@
     <Reference Include="System.Management" />
     <Reference Include="Microsoft.CSharp" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- 讀需要系統管理員權限的溫度（MPL-2.0） -->
+    <PackageReference Include="LibreHardwareMonitorLib" Version="0.9.6" />
+  </ItemGroup>
 </Project>

@@ -111,6 +111,10 @@ namespace DeskSystem
             Check("connections listed", links.Any(link => link.Connected && link.Received > 0) && links.Select(link => link.Name).Distinct().Count() == links.Count,
                 string.Join(", ", links.Select(link => $"{link.Name} [{link.Kind}{(link.Connected ? "" : ", off")}] {link.Received / 1e6:0.0} MB")));
             lines.Add("info  thermal zones: " + string.Join(", ", now.Zones.Select(zone => $"{zone.Key} {zone.Value:0}°C")));
+            // 測試機是系統管理員，會開 LibreHardwareMonitor；虛擬機讀不到溫度，只確定不會出錯
+            Check("hardware sensors open", Hardware.Elevated && sampler.Hardware.Wait(30000) && sampler.Hardware.Ready, sampler.Hardware.Error ?? "");
+            var hardware = sampler.Hardware.Read(Sampler.Now + 1000);
+            lines.Add("info  hardware temperatures: " + string.Join(", ", hardware.Select(item => $"{item.Name} {item.Celsius:0}°C")) + $" note={sampler.Read().SensorNote}");
 
             var self = Query($"SELECT WorkingSetPrivate FROM Win32_PerfFormattedData_PerfProc_Process WHERE IDProcess={Process.GetCurrentProcess().Id}");
             double mine = Processes.MemoryOf(Process.GetCurrentProcess().Id);

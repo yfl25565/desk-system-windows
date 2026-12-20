@@ -6,7 +6,7 @@ using System.Windows.Media;
 
 namespace DeskSystem
 {
-    // 放大頁右邊一欄：Windows 提供的所有溫度區，和每個網路連線
+    // 放大頁右邊一欄：所有溫度，和每個網路連線
     sealed partial class Card
     {
         void BuildSide(View view, double width, double gap)
@@ -20,6 +20,10 @@ namespace DeskSystem
             var side = view.Side = new SideColumn { Width = width - gap - 1, Heat = new StackPanel(), Network = new StackPanel() };
             column.Children.Add(Line(DotLabel(new View(), "所有溫度感測器", Theme.Heat[0], 14, "side:heat"), new TextBlock(), Px(21)));
             column.Children.Add(side.Heat);
+            side.Note = Label(" ", 10, Theme.Ink2);
+            side.Note.TextWrapping = TextWrapping.Wrap;
+            side.Note.Margin = new Thickness(0, Px(6), 0, 0);
+            column.Children.Add(side.Note);
             var network = Line(DotLabel(new View(), "所有網路連線", Theme.Network[0], 14, "side:network"), new TextBlock(), Px(21), Px(18));
             column.Children.Add(network);
             column.Children.Add(side.Network);
@@ -41,7 +45,7 @@ namespace DeskSystem
                 side.HeatRows.Clear();
                 if (zones.Count == 0)
                 {
-                    var none = Label("這台電腦沒有提供溫度", 12, Theme.Ink2);
+                    var none = Label("沒有讀到溫度", 12, Theme.Ink2);
                     none.Margin = new Thickness(0, Px(8), 0, 0);
                     side.Heat.Children.Add(none);
                 }
@@ -72,6 +76,8 @@ namespace DeskSystem
                 }
             }
             zoom = saved;
+            side.Note.Text = now.SensorNote ?? "";
+            side.Note.Visibility = now.SensorNote == null ? Visibility.Collapsed : Visibility.Visible;
             for (int i = 0; i < zones.Count; i++)
             {
                 var (name, value, fill) = side.HeatRows[i];

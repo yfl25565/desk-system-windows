@@ -23,6 +23,7 @@ namespace DeskSystem
     {
         public double Width;
         public StackPanel Heat, Network;
+        public TextBlock Note;
         public readonly List<(TextBlock Name, TextBlock Value, Border Fill)> HeatRows = new List<(TextBlock, TextBlock, Border)>();
         public readonly List<(TextBlock Name, TextBlock Value, TextBlock Note)> LinkRows = new List<(TextBlock, TextBlock, TextBlock)>();
     }

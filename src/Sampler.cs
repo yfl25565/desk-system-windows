@@ -22,6 +22,7 @@ namespace DeskSystem
         public Battery Battery;
         public List<KeyValuePair<string, double>> Zones = new List<KeyValuePair<string, double>>();     // 每個溫度區的 (名稱, °C)
         public List<Link> Links = new List<Link>();
+        public string SensorNote;       // 右邊那一欄溫度下面的說明，沒有就是 null
     }
 
     // 一個網路連線
@@ -32,9 +33,10 @@ namespace DeskSystem
         public double Down, Up, Received, Sent;
     }
 
-    // 讀取系統資料，都不需要系統管理員權限
+    // 讀取系統資料。只有 Hardware 裡的溫度需要系統管理員權限
     sealed class Sampler
     {
+        public readonly Hardware Hardware = new Hardware();
         const double BatteryInterval = 5, DiskInterval = 30, HealthInterval = 3600;
 
         readonly Counter thermal = new Counter(@"\Thermal Zone Information(*)\High Precision Temperature");
@@ -96,7 +98,7 @@ namespace DeskSystem
             double percent = speed.Read().Select(item => item.Value).FirstOrDefault();
             if (percent > 0 && ratedGhz > 0) now.Ghz = ratedGhz * percent / 100;
 
-            now.Heat = ReadHeat(now);
+            now.Heat = ReadHeat(now, time);
             if (now.Heat == null) now.Gpu = ReadGpu();
 
             if (time - batteryAt >= BatteryInterval)
@@ -174,18 +176,28 @@ namespace DeskSystem
         }
 
         // 主機板回報的溫度。很多電腦沒有提供，或有好幾個位置，取最高的
-        double? ReadHeat(Snapshot now)
+        // 有管理員權限時，CPU 的溫度用 CPU 整體的；不然用主機板的溫度區
+        double? ReadHeat(Snapshot now, double time)
         {
-            now.Zones = thermal.Read().Select(zone => new KeyValuePair<string, double>(ZoneName(zone.Key), zone.Value / 10 - 273.15))
+            var zones = thermal.Read().Select(zone => new KeyValuePair<string, double>(ZoneName(zone.Key), zone.Value / 10 - 273.15))
                 .Where(zone => zone.Value > 1 && zone.Value < 130).OrderBy(zone => zone.Key, StringComparer.OrdinalIgnoreCase).ToList();
-            return now.Zones.Count > 0 ? now.Zones.Max(zone => zone.Value) : (double?)null;
+            var sensors = Hardware.Read(time);
+            now.Zones = sensors.Select(item => new KeyValuePair<string, double>(item.Name, item.Celsius)).Concat(zones).ToList();
+            if (!Hardware.Elevated) now.SensorNote = "要看 CPU 核心等溫度，重新執行安裝程式並勾選「讀取更多溫度」";
+            else if (!Hardware.Ready) now.SensorNote = Hardware.Error == null ? "正在讀取更多溫度…" : "讀不到更多溫度：" + Hardware.Error;
+            else if (!sensors.Any(item => item.Name.StartsWith("CPU"))) now.SensorNote = "讀不到 CPU 溫度：PawnIO 驅動程式可能沒有裝好";
+            var package = sensors.Where(item => item.Kind == "package").Select(item => (double?)item.Celsius).FirstOrDefault();
+            if (package != null) return package;
+            var cpu = sensors.Where(item => item.Name.StartsWith("CPU")).Select(item => item.Celsius).ToList();
+            if (cpu.Count > 0) return cpu.Max();
+            return zones.Count > 0 ? zones.Max(zone => zone.Value) : (double?)null;
         }
 
-        // \_TZ.THM0 → 溫度區 THM0
+        // \_TZ.THM0 → ACPI · THM0
         static string ZoneName(string name)
         {
             int dot = name.LastIndexOf('.');
-            return "溫度區 " + (dot >= 0 ? name.Substring(dot + 1) : name).Trim('\\', '_');
+            return "ACPI · " + (dot >= 0 ? name.Substring(dot + 1) : name).Trim('\\', '_');
         }
 
         // 每個網路連線的累計流量。實體網卡都列出來；VPN 之類的虛擬連線只列有在用的
