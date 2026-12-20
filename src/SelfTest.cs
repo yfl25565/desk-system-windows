@@ -177,7 +177,7 @@ namespace DeskSystem
         }
 
         // 點方格跳出的清單
-        static async Task Lists(Card card, Func<string, string> shot)
+        static async Task Lists(Card card, Func<string, string> shot, Battery battery)
         {
             foreach (string key in new[] { "cpu", "memory", "heat", "network" })
             {
@@ -193,7 +193,7 @@ namespace DeskSystem
                 await Task.Delay(400);
                 Check("list closed: " + key, card.PanelKey == null && card.Expanded);
             }
-            var bare = Fake(50);
+            var bare = Fake(50, battery: battery);     // 少了電池的話，卡片會重排
             bare.Zones.Clear();
             card.Show(bare);
             card.ClickTile("heat");
@@ -201,7 +201,7 @@ namespace DeskSystem
             Check("list: no sensors", card.PanelLines.Count == 0, card.PanelNote);
             card.ClickTile("heat");
             await Task.Delay(400);
-            card.Show(Fake(50));
+            card.Show(Fake(50, battery: battery));
         }
 
         static Snapshot Fake(int i, double heat = 48, double memory = 42, Battery battery = null) => new Snapshot
@@ -286,7 +286,7 @@ namespace DeskSystem
             card.Toggle();      // 動畫途中再點，不應該有反應
             await Task.Delay(1300);
             Check("expanded", card.Expanded && !card.Moving && Same(card.CardBounds, 60, 40, small.Width * 2, small.Height * 2 + 100), card.CardBounds.ToString());
-            await Lists(card, Shot);
+            await Lists(card, Shot, battery);
             Fits(card, "large");
             Check("large cpu", Text(card, "cpu").StartsWith("3.42 GHz"), Text(card, "cpu"));
             Check("note: battery", Text(card, "batteryNote") == "還能用 5 小時 51 分 · 6.4 W · 健康度 98%", Text(card, "batteryNote"));
