@@ -15,6 +15,16 @@ namespace DeskSystem
         public readonly List<Chart> Charts = new List<Chart>();
         public ChargeChart Charge;
         public Rows Cpu, Memory;
+        public SideColumn Side;
+    }
+
+    // 放大頁右邊的一欄
+    sealed class SideColumn
+    {
+        public double Width;
+        public StackPanel Heat, Network;
+        public readonly List<(TextBlock Name, TextBlock Value, Border Fill)> HeatRows = new List<(TextBlock, TextBlock, Border)>();
+        public readonly List<(TextBlock Name, TextBlock Value, TextBlock Note)> LinkRows = new List<(TextBlock, TextBlock, TextBlock)>();
     }
 
     sealed class Rows
@@ -43,6 +53,9 @@ namespace DeskSystem
         double expandedZoom = Zoom;
 
         // 放大頁相當於小卡片的多大。有電池的話，比等比例放大再高一些
+        const double Side = 300;            // 放大後，右邊溫度和網路那一欄多寬
+
+        double LargeWidth => small.Width + Side * settings.Scale / Zoom;
         double LargeHeight => small.Height + (builtWithBattery ? ChargeHeight * settings.Scale / Zoom : 0);
         View smallView, largeView;
 
@@ -214,11 +227,16 @@ namespace DeskSystem
         {
             var view = largeView = new View();
             detail.Children.Clear();
-            double width = Math.Round(small.Width * expandedZoom), height = Math.Round(LargeHeight * expandedZoom);
+            double width = Math.Round(LargeWidth * expandedZoom), height = Math.Round(LargeHeight * expandedZoom);
             zoom = expandedZoom / Zoom;     // 螢幕放不下兩倍時，內容也一起縮
-            double padding = Px(Padding1 * Zoom), inner = width - 2 * padding, gap = Px(28), half = Math.Floor((inner - gap) / 2);
-            detail.Width = inner;
+            double padding = Px(Padding1 * Zoom), side = Px(Side), inner = width - side - 2 * padding, gap = Px(28), half = Math.Floor((inner - gap) / 2);
+            // 左邊是原本的內容，右邊一欄放溫度和網路
+            detail.Orientation = Orientation.Horizontal;
+            detail.Width = width - 2 * padding;
             detail.Margin = new Thickness(padding);
+            var main = new StackPanel { Width = inner };
+            detail.Children.Add(main);
+            BuildSide(view, side - padding, padding);
             backdrop.Width = width;
             backdrop.Height = height;
             backdrop.CornerRadius = new CornerRadius(Px(12 * Zoom));
@@ -226,19 +244,19 @@ namespace DeskSystem
             var uptime = view.Texts["uptime"] = Keyed(Label(" ", 12, Theme.Ink2), "text", "uptime");
             var close = Label("✕", 16, Theme.Ink2);
             close.Margin = new Thickness(Px(14), 0, 0, 0);
-            detail.Children.Add(Line(Keyed(Label("系統狀態", 20, Theme.Ink, true), "text", "title"),
+            main.Children.Add(Line(Keyed(Label("系統狀態", 20, Theme.Ink, true), "text", "title"),
                 new StackPanel { Orientation = Orientation.Horizontal, Children = { uptime, close } }, Px(28)));
-            Charts(detail, view, inner, gap, 0, 14, 17, 11, 12);
-            Meters(detail, view, inner, gap, 14, 17, 11, 10, 12);
+            Charts(main, view, inner, gap, 0, 14, 17, 11, 12);
+            Meters(main, view, inner, gap, 14, 17, 11, 10, 12);
 
             if (builtWithBattery)
             {
                 var title = view.Texts["chargeNote"] = Label(" ", 12, Theme.Ink2);
                 var range = view.Texts["chargeRangeNote"] = Label(" ", 12, Theme.Ink2);
-                detail.Children.Add(Line(title, range, Px(18), Px(12)));
+                main.Children.Add(Line(title, range, Px(18), Px(12)));
                 view.Charge = Keyed(new ChargeChart { Width = inner, Height = Px(ChargeHeight - 12 - 18 - 4), Margin = new Thickness(0, Px(4), 0, 0), Log = charge,
                     Latest = () => now?.Battery?.Percent, Stroke = Math.Max(1, Px(1.4)), FontSize = Math.Max(1, Px(11)) }, "box", "battery:history");
-                detail.Children.Add(view.Charge);
+                main.Children.Add(view.Charge);
             }
 
             view.Cpu = new Rows();
@@ -246,12 +264,12 @@ namespace DeskSystem
             var left = Programs(view.Cpu, "最吃 CPU 的程式", half, Theme.Cpu, "cpu");
             var right = Programs(view.Memory, "最吃記憶體的程式", half, Theme.Memory, "memory");
             right.Margin = new Thickness(inner - 2 * half, 0, 0, 0);
-            detail.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, Px(14), 0, 0), Children = { left, right } });
+            main.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, Px(14), 0, 0), Children = { left, right } });
 
             // 圖表用掉剩下的高度
             Fill(view, true);
-            detail.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-            double rest = Math.Max(Px(20), Math.Floor((height - detail.DesiredSize.Height) / 2));
+            main.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            double rest = Math.Max(Px(20), Math.Floor((height - 2 * padding - main.DesiredSize.Height) / 2));
             foreach (var chart in view.Charts) chart.Height = rest;
             zoom = 1;
         }
@@ -347,6 +365,7 @@ namespace DeskSystem
             Put("memoryNote", $"共 {Theme.Bytes(now.MemoryTotal, 1024)} · 可用 {Theme.Bytes(now.MemoryFree, 1024)}");
             Put("heatNote", UseGpu ? Stats(p => p.Gpu, Percent) : now.Heat == null ? "這台電腦沒有提供溫度" : Stats(p => p.Heat, Degrees));
             if (history.Count > 0) Put("networkNote", $"最高 ↓ {Speed(history.Max(p => p.Down))} · ↑ {Speed(history.Max(p => p.Up))}");
+            if (!closing) FillSide(view, false);
             if (ranking == null || closing) return;
             FillRows(view.Cpu, ranking.Cpu, value => value < 1 ? "<1%" : Percent(value), 100);
             FillRows(view.Memory, ranking.Memory, value => Theme.Bytes(value, 1024), now.MemoryTotal);

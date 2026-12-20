@@ -107,6 +107,10 @@ namespace DeskSystem
                 $"{down / 1e6:0.0} MB / {string.Join(", ", cards.Select(c => (c.BytesReceived / 1e6).ToString("0.0")))} MB");
 
             lines.Add("info  network rows: " + string.Join(", ", Sampler.Cards()));
+            var links = Sampler.Links();
+            Check("connections listed", links.Any(link => link.Connected && link.Received > 0) && links.Select(link => link.Name).Distinct().Count() == links.Count,
+                string.Join(", ", links.Select(link => $"{link.Name} [{link.Kind}{(link.Connected ? "" : ", off")}] {link.Received / 1e6:0.0} MB")));
+            lines.Add("info  thermal zones: " + string.Join(", ", now.Zones.Select(zone => $"{zone.Key} {zone.Value:0}°C")));
 
             var self = Query($"SELECT WorkingSetPrivate FROM Win32_PerfFormattedData_PerfProc_Process WHERE IDProcess={Process.GetCurrentProcess().Id}");
             double mine = Processes.MemoryOf(Process.GetCurrentProcess().Id);
@@ -174,6 +178,17 @@ namespace DeskSystem
 
         static Snapshot Fake(int i, double heat = 48, double memory = 42, Battery battery = null) => new Snapshot
         {
+            Zones = heat <= 0 ? new List<KeyValuePair<string, double>>() : new List<KeyValuePair<string, double>>
+            {
+                new KeyValuePair<string, double>("溫度區 CPUZ", heat + 5), new KeyValuePair<string, double>("溫度區 BATZ", 31),
+                new KeyValuePair<string, double>("溫度區 GFXZ", 88), new KeyValuePair<string, double>("溫度區 TZ00", 45.4),
+            },
+            Links = new List<Link>
+            {
+                new Link { Name = "Wi-Fi", Kind = "Wi-Fi", Connected = true, Down = 1.2e6, Up = 3.4e4, Received = 2.1e9, Sent = 3.2e8 },
+                new Link { Name = "Tailscale", Kind = "VPN 或虛擬網路", Connected = true, Down = 0, Up = 120, Received = 1e7, Sent = 2e7 },
+                new Link { Name = "乙太網路", Kind = "有線網路", Connected = false },
+            },
             Ghz = heat > 0 ? 3.42 : (double?)null, Cpu = 25 + 18 * Math.Sin(i / 3.0) + i % 7 * 4, Memory = memory, MemoryTotal = 16.0 * (1L << 30), MemoryUsed = memory / 100 * 16 * (1L << 30),
             MemoryFree = (1 - memory / 100) * 16 * (1L << 30), Heat = heat > 0 ? heat + 8 * Math.Sin(i / 8.0) : (double?)null, Gpu = heat > 0 ? (double?)null : 20 + 10 * Math.Sin(i / 5.0),
             Down = i > 20 && i < 30 ? 3e6 : 2e5 + i * 9e3, Up = 4e5 + 3e5 * Math.Sin(i / 2.0), Uptime = 9300, DiskSize = 476.0 * (1L << 30), DiskFree = 301.0 * (1L << 30), DiskPercent = 36.8,
@@ -242,10 +257,14 @@ namespace DeskSystem
             }
             card.Toggle();      // 動畫途中再點，不應該有反應
             await Task.Delay(1300);
-            Check("expanded", card.Expanded && !card.Moving && Same(card.CardBounds, 60, 40, small.Width * 2, small.Height * 2 + 100), card.CardBounds.ToString());
+            Check("expanded", card.Expanded && !card.Moving && Same(card.CardBounds, 60, 40, small.Width * 2 + 300, small.Height * 2 + 100), card.CardBounds.ToString());
             var rows = card.CurrentView.Cpu.Items.Concat(card.CurrentView.Memory.Items).ToList();
             Check("rankings shown", rows.All(r => r.Shown && r.Name.Opacity == 1 && r.Track.Opacity == 1 && r.Name.Text.Trim() != ""), string.Join(", ", rows.Select(r => r.Name.Text + " " + r.Value.Text)));
             Fits(card, "large");
+            var side = card.CurrentView.Side;
+            Check("side column", side.HeatRows.Count == 4 && side.HeatRows[2].Name.Text == "⚠ 溫度區 GFXZ" && side.LinkRows.Count == 3
+                && side.LinkRows[0].Value.Text.StartsWith("↓ 1.2 MB/s") && side.LinkRows[2].Note.Text.Contains("未連線"),
+                string.Join(" | ", side.HeatRows.Select(row => row.Name.Text + " " + row.Value.Text).Concat(side.LinkRows.Select(row => row.Name.Text + " " + row.Value.Text))));
             Check("large cpu", Text(card, "cpu").StartsWith("3.42 GHz"), Text(card, "cpu"));
             Check("note: battery", Text(card, "batteryNote") == "還能用 5 小時 51 分 · 6.4 W · 健康度 98%", Text(card, "batteryNote"));
             card.Save(Shot("large"));
