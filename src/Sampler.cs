@@ -20,16 +20,6 @@ namespace DeskSystem
         public double Memory, MemoryUsed, MemoryTotal, MemoryFree, Down, Up, Uptime;
         public double DiskSize, DiskFree, DiskPercent;
         public Battery Battery;
-        public List<KeyValuePair<string, double>> Zones = new List<KeyValuePair<string, double>>();     // 每個溫度區的 (名稱, °C)
-        public List<Link> Links = new List<Link>();
-    }
-
-    // 一個網路連線
-    sealed class Link
-    {
-        public string Name, Kind;
-        public bool Connected;
-        public double Down, Up, Received, Sent;
     }
 
     // 讀取系統資料，都不需要系統管理員權限
@@ -46,7 +36,6 @@ namespace DeskSystem
         long lastIdle, lastAll;
         double lastTime, batteryAt = -1e9, diskAt = -1e9, healthAt = -1e9;
         ulong lastDown, lastUp;
-        Dictionary<string, double[]> lastLinks = new Dictionary<string, double[]>();
         bool started;
         double? health;
         readonly Queue<double> watts = new Queue<double>();     // 最近幾次的功率，平均後才拿來估時間
@@ -68,15 +57,6 @@ namespace DeskSystem
             Native.GetSystemTimes(out long idle, out long kernel, out long user);
             long all = kernel + user;       // kernel 已經包含 idle
             Traffic(out ulong down, out ulong up);
-            var links = Links();
-            foreach (var link in links)
-            {
-                if (!started || time <= lastTime || !lastLinks.TryGetValue(link.Name, out double[] old)) continue;
-                link.Down = Math.Max(0, link.Received - old[0]) / (time - lastTime);
-                link.Up = Math.Max(0, link.Sent - old[1]) / (time - lastTime);
-            }
-            lastLinks = links.ToDictionary(link => link.Name, link => new[] { link.Received, link.Sent });
-            now.Links = links;
             if (started && all > lastAll && time > lastTime)
             {
                 now.Cpu = Math.Max(0, Math.Min(100, 100 - (idle - lastIdle) * 100.0 / (all - lastAll)));
@@ -96,7 +76,7 @@ namespace DeskSystem
             double percent = speed.Read().Select(item => item.Value).FirstOrDefault();
             if (percent > 0 && ratedGhz > 0) now.Ghz = ratedGhz * percent / 100;
 
-            now.Heat = ReadHeat(now);
+            now.Heat = ReadHeat();
             if (now.Heat == null) now.Gpu = ReadGpu();
 
             if (time - batteryAt >= BatteryInterval)
@@ -174,47 +154,10 @@ namespace DeskSystem
         }
 
         // 主機板回報的溫度。很多電腦沒有提供，或有好幾個位置，取最高的
-        double? ReadHeat(Snapshot now)
+        double? ReadHeat()
         {
-            now.Zones = thermal.Read().Select(zone => new KeyValuePair<string, double>(ZoneName(zone.Key), zone.Value / 10 - 273.15))
-                .Where(zone => zone.Value > 1 && zone.Value < 130).OrderBy(zone => zone.Key, StringComparer.OrdinalIgnoreCase).ToList();
-            return now.Zones.Count > 0 ? now.Zones.Max(zone => zone.Value) : (double?)null;
-        }
-
-        // \_TZ.THM0 → 溫度區 THM0
-        static string ZoneName(string name)
-        {
-            int dot = name.LastIndexOf('.');
-            return "溫度區 " + (dot >= 0 ? name.Substring(dot + 1) : name).Trim('\\', '_');
-        }
-
-        // 每個網路連線的累計流量。實體網卡都列出來；VPN 之類的虛擬連線只列有在用的
-        public static List<Link> Links()
-        {
-            var found = new Dictionary<string, Link>(StringComparer.OrdinalIgnoreCase);
-            if (Native.GetIfTable2(out IntPtr table) != 0) return new List<Link>();
-            try
-            {
-                for (int i = 0; i < Marshal.ReadInt32(table); i++)
-                {
-                    IntPtr row = table + 8 + i * 1352;      // MIB_IF_ROW2
-                    int flags = Marshal.ReadByte(row, 1152), type = Marshal.ReadInt32(row, 1128);
-                    bool hardware = (flags & 1) != 0, connected = Marshal.ReadInt32(row, 1156) == 1;
-                    double received = (ulong)Marshal.ReadInt64(row, 1208), sent = (ulong)Marshal.ReadInt64(row, 1280);
-                    if ((flags & 2) != 0 || type == 24 || type == 131) continue;        // 篩選器、本機迴路、IPv6 通道
-                    if (!hardware && (!connected || received + sent == 0)) continue;
-                    string name = Marshal.PtrToStringUni(row + 28);
-                    if (string.IsNullOrWhiteSpace(name) || found.TryGetValue(name, out Link old) && old.Received + old.Sent >= received + sent) continue;
-                    string kind = type == 71 ? "Wi-Fi" : type == 243 || type == 244 ? "行動網路" : hardware ? "有線網路" : "VPN 或虛擬網路";
-                    found[name] = new Link { Name = name, Kind = kind, Connected = connected, Received = received, Sent = sent };
-                }
-            }
-            finally
-            {
-                Native.FreeMibTable(table);
-            }
-            int Order(Link link) => (link.Connected ? 0 : 3) + (link.Kind == "Wi-Fi" ? 0 : link.Kind == "VPN 或虛擬網路" ? 2 : 1);
-            return found.Values.OrderBy(Order).ThenBy(link => link.Name, StringComparer.OrdinalIgnoreCase).ToList();
+            var values = thermal.Read().Select(zone => zone.Value / 10 - 273.15).Where(c => c > 1 && c < 130).ToList();
+            return values.Count > 0 ? values.Max() : (double?)null;
         }
 
         // 和工作管理員一樣，取最忙的那個引擎

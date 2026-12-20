@@ -86,7 +86,7 @@ namespace DeskSystem
             Check("cpu speed", now.Ghz > rated * 0.3 && now.Ghz < rated * 2.5, $"{now.Ghz:0.00} GHz, rated {rated:0.00}, system says {speed["PercentProcessorPerformance"]}%");
             Check("top program is this one", ranking.Cpu[0].Name == "DeskSystem" && ranking.Cpu[0].Value > 60 && ranking.Cpu[0].Value <= 100.5,
                 string.Join(", ", ranking.Cpu.Select(u => $"{u.Name} {u.Value:0.0}%")));
-            Check("eight programs", ranking.Cpu.Count == Processes.Top && ranking.Memory.Count == Processes.Top, string.Join(", ", ranking.Memory.Select(u => $"{u.Name} {u.Value / 1e6:0}MB")));
+            Check("five programs", ranking.Cpu.Count == 5 && ranking.Memory.Count == 5, string.Join(", ", ranking.Memory.Select(u => $"{u.Name} {u.Value / 1e6:0}MB")));
             await load;
             sampler.Read();
             await Task.Delay(1500);
@@ -107,10 +107,6 @@ namespace DeskSystem
                 $"{down / 1e6:0.0} MB / {string.Join(", ", cards.Select(c => (c.BytesReceived / 1e6).ToString("0.0")))} MB");
 
             lines.Add("info  network rows: " + string.Join(", ", Sampler.Cards()));
-            var links = Sampler.Links();
-            Check("connections listed", links.Any(link => link.Connected && link.Received > 0) && links.Select(link => link.Name).Distinct().Count() == links.Count,
-                string.Join(", ", links.Select(link => $"{link.Name} [{link.Kind}{(link.Connected ? "" : ", off")}] {link.Received / 1e6:0.0} MB")));
-            lines.Add("info  thermal zones: " + string.Join(", ", now.Zones.Select(zone => $"{zone.Key} {zone.Value:0}°C")));
 
             var self = Query($"SELECT WorkingSetPrivate FROM Win32_PerfFormattedData_PerfProc_Process WHERE IDProcess={Process.GetCurrentProcess().Id}");
             double mine = Processes.MemoryOf(Process.GetCurrentProcess().Id);
@@ -176,47 +172,8 @@ namespace DeskSystem
             File.Delete(path);
         }
 
-        // 點方格跳出的清單
-        static async Task Lists(Card card, Func<string, string> shot, Battery battery)
-        {
-            foreach (string key in new[] { "cpu", "memory", "heat", "network" })
-            {
-                card.ClickTile(key);
-                await Task.Delay(key == "cpu" || key == "memory" ? 1600 : 500);
-                var rows = card.PanelLines;
-                bool filled = key == "cpu" || key == "memory" ? rows.Count == Processes.Top && rows.All(row => row.Trim().Length > 3)
-                    : key == "heat" ? rows.Count == 4 && rows[2].StartsWith("⚠ ") && rows[2].EndsWith("88°C")
-                    : rows.Count == 3 && rows[0].StartsWith("Wi-Fi ↓ 1.2 MB/s");
-                Check("list: " + key, card.PanelKey == key && card.Expanded && filled && card.PanelNote != "讀取中…", string.Join(" | ", rows));
-                card.Save(shot("list-" + key));
-                card.ClickTile(key == "network" ? null : "network");     // 開著時點哪裡都是收起
-                await Task.Delay(400);
-                Check("list closed: " + key, card.PanelKey == null && card.Expanded);
-            }
-            var bare = Fake(50, battery: battery);     // 少了電池的話，卡片會重排
-            bare.Zones.Clear();
-            card.Show(bare);
-            card.ClickTile("heat");
-            await Task.Delay(400);
-            Check("list: no sensors", card.PanelLines.Count == 0, card.PanelNote);
-            card.ClickTile("heat");
-            await Task.Delay(400);
-            card.Show(Fake(50, battery: battery));
-        }
-
         static Snapshot Fake(int i, double heat = 48, double memory = 42, Battery battery = null) => new Snapshot
         {
-            Zones = heat <= 0 ? new List<KeyValuePair<string, double>>() : new List<KeyValuePair<string, double>>
-            {
-                new KeyValuePair<string, double>("溫度區 CPUZ", heat + 5), new KeyValuePair<string, double>("溫度區 BATZ", 31),
-                new KeyValuePair<string, double>("溫度區 GFXZ", 88), new KeyValuePair<string, double>("溫度區 TZ00", 45.4),
-            },
-            Links = new List<Link>
-            {
-                new Link { Name = "Wi-Fi", Kind = "Wi-Fi", Connected = true, Down = 1.2e6, Up = 3.4e4, Received = 2.1e9, Sent = 3.2e8 },
-                new Link { Name = "Tailscale", Kind = "VPN 或虛擬網路", Connected = true, Down = 0, Up = 120, Received = 1e7, Sent = 2e7 },
-                new Link { Name = "乙太網路", Kind = "有線網路", Connected = false },
-            },
             Ghz = heat > 0 ? 3.42 : (double?)null, Cpu = 25 + 18 * Math.Sin(i / 3.0) + i % 7 * 4, Memory = memory, MemoryTotal = 16.0 * (1L << 30), MemoryUsed = memory / 100 * 16 * (1L << 30),
             MemoryFree = (1 - memory / 100) * 16 * (1L << 30), Heat = heat > 0 ? heat + 8 * Math.Sin(i / 8.0) : (double?)null, Gpu = heat > 0 ? (double?)null : 20 + 10 * Math.Sin(i / 5.0),
             Down = i > 20 && i < 30 ? 3e6 : 2e5 + i * 9e3, Up = 4e5 + 3e5 * Math.Sin(i / 2.0), Uptime = 9300, DiskSize = 476.0 * (1L << 30), DiskFree = 301.0 * (1L << 30), DiskPercent = 36.8,
@@ -286,7 +243,8 @@ namespace DeskSystem
             card.Toggle();      // 動畫途中再點，不應該有反應
             await Task.Delay(1300);
             Check("expanded", card.Expanded && !card.Moving && Same(card.CardBounds, 60, 40, small.Width * 2, small.Height * 2 + 100), card.CardBounds.ToString());
-            await Lists(card, Shot, battery);
+            var rows = card.CurrentView.Cpu.Items.Concat(card.CurrentView.Memory.Items).ToList();
+            Check("rankings shown", rows.All(r => r.Shown && r.Name.Opacity == 1 && r.Track.Opacity == 1 && r.Name.Text.Trim() != ""), string.Join(", ", rows.Select(r => r.Name.Text + " " + r.Value.Text)));
             Fits(card, "large");
             Check("large cpu", Text(card, "cpu").StartsWith("3.42 GHz"), Text(card, "cpu"));
             Check("note: battery", Text(card, "batteryNote") == "還能用 5 小時 51 分 · 6.4 W · 健康度 98%", Text(card, "batteryNote"));

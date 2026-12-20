@@ -19,7 +19,7 @@ namespace DeskSystem
     // 統計吃最多資源的程式。同一個程式的多個行程（例如瀏覽器的分頁）會加在一起
     sealed class Processes
     {
-        public const int Top = 8;
+        public const int Top = 5;
 
         struct Item
         {
