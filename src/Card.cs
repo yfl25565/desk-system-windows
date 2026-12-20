@@ -166,7 +166,7 @@ namespace DeskSystem
             if (expanded) Fill(largeView, true);
         }
 
-        // 放大時才統計程式
+        // 跳出 CPU 或記憶體的清單時才統計程式
         async void StartCounting()
         {
             var mine = counting = new CancellationTokenSource();
@@ -181,7 +181,7 @@ namespace DeskSystem
                     Ranking next = await Task.Run(() => processes.Read());
                     if (mine.IsCancellationRequested) return;
                     ranking = next;
-                    if (expanded) Fill(largeView, true);
+                    FillPanel();
                 }
             }
             catch (OperationCanceledException)
@@ -379,7 +379,7 @@ namespace DeskSystem
             pressed = null;
             ReleaseMouseCapture();
             if (dragging) EndDrag();
-            else Toggle();
+            else Click(e.GetPosition(root));
         }
 
         // 拖到新的位置。放大時拖曳，縮回後就留在新位置
@@ -463,6 +463,36 @@ namespace DeskSystem
 
         // ---- 放大與縮回 ----
 
+        // 小卡片點一下放大。放大後點 CPU、記憶體、溫度或網路的方格跳出清單，再點一下收起；點其他地方縮回
+        void Click(Point point)
+        {
+            if (moving) return;
+            if (!expanded)
+            {
+                Expand();
+                return;
+            }
+            if (panel != null)
+            {
+                ClosePanel(true);
+                return;
+            }
+            foreach (var pair in largeView.Tiles)
+            {
+                if (!pair.Value.TransformToAncestor(root).TransformBounds(new Rect(pair.Value.RenderSize)).Contains(point)) continue;
+                OpenPanel(pair.Key);
+                return;
+            }
+            Collapse();
+        }
+
+        // 測試用：和用滑鼠點方格的中間走一樣的路；key 是 null 時點標題
+        public void ClickTile(string key)
+        {
+            FrameworkElement target = key == null ? (FrameworkElement)detail.Children[0] : largeView.Tiles[key];
+            Click(target.TransformToAncestor(root).Transform(new Point(target.RenderSize.Width / 2, target.RenderSize.Height / 2)));
+        }
+
         public void Toggle()
         {
             if (moving) return;
@@ -476,19 +506,19 @@ namespace DeskSystem
             expanded = true;
             detail.Visibility = Visibility.Visible;
             BuildDetail();
-            StartCounting();
             Animate(frameCard, detail, 1 / expandedZoom, home - origin, 1, new Vector(), () => frameCard.Visibility = Visibility.Collapsed);
         }
 
         void Collapse()
         {
+            ClosePanel(true);
             frameCard.Visibility = Visibility.Visible;
             Animate(detail, frameCard, 1, new Vector(), 1 / expandedZoom, home - origin, FinishCollapse);
         }
 
         void FinishCollapse()
         {
-            StopCounting();
+            ClosePanel(false);
             expanded = false;
             largeView = null;
             detail.Visibility = Visibility.Collapsed;

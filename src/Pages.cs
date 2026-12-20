@@ -14,21 +14,7 @@ namespace DeskSystem
         public readonly Dictionary<string, Border> Fills = new Dictionary<string, Border>();
         public readonly List<Chart> Charts = new List<Chart>();
         public ChargeChart Charge;
-        public Rows Cpu, Memory;
-    }
-
-    sealed class Rows
-    {
-        public TextBlock Loading;
-        public bool Loaded;
-        public readonly List<Row> Items = new List<Row>();
-    }
-
-    sealed class Row
-    {
-        public TextBlock Name, Value;
-        public Border Track, Fill;
-        public bool Shown;
+        public readonly Dictionary<string, FrameworkElement> Tiles = new Dictionary<string, FrameworkElement>();     // 可以點的四格
     }
 
     // 小卡片和放大頁的內容
@@ -41,6 +27,7 @@ namespace DeskSystem
         double zoom = 1;        // 正在畫的內容要放大幾倍
         Size small;             // 縮回時的大小
         double expandedZoom = Zoom;
+        double detailZoom = 1;  // 放大頁的內容放大幾倍
 
         // 放大頁相當於小卡片的多大。有電池的話，比等比例放大再高一些
         double LargeHeight => small.Height + (builtWithBattery ? ChargeHeight * settings.Scale / Zoom : 0);
@@ -158,6 +145,7 @@ namespace DeskSystem
                         Range = item.Range, Stroke = Math.Max(1, Px(1.4)) }, "box", item.Key + ":chart");
                     view.Charts.Add(chart);
                     tile.Children.Add(chart);
+                    view.Tiles[item.Key] = tile;
                     if (k > i) tile.Margin = new Thickness(inner - 2 * width, 0, 0, 0);
                     line.Children.Add(tile);
                 }
@@ -215,8 +203,8 @@ namespace DeskSystem
             var view = largeView = new View();
             detail.Children.Clear();
             double width = Math.Round(small.Width * expandedZoom), height = Math.Round(LargeHeight * expandedZoom);
-            zoom = expandedZoom / Zoom;     // 螢幕放不下兩倍時，內容也一起縮
-            double padding = Px(Padding1 * Zoom), inner = width - 2 * padding, gap = Px(28), half = Math.Floor((inner - gap) / 2);
+            zoom = detailZoom = expandedZoom / Zoom;     // 螢幕放不下兩倍時，內容也一起縮
+            double padding = Px(Padding1 * Zoom), inner = width - 2 * padding, gap = Px(28);
             detail.Width = inner;
             detail.Margin = new Thickness(padding);
             backdrop.Width = width;
@@ -241,12 +229,9 @@ namespace DeskSystem
                 detail.Children.Add(view.Charge);
             }
 
-            view.Cpu = new Rows();
-            view.Memory = new Rows();
-            var left = Programs(view.Cpu, "最吃 CPU 的程式", half, Theme.Cpu, "cpu");
-            var right = Programs(view.Memory, "最吃記憶體的程式", half, Theme.Memory, "memory");
-            right.Margin = new Thickness(inner - 2 * half, 0, 0, 0);
-            detail.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, Px(14), 0, 0), Children = { left, right } });
+            var hint = Keyed(Label("點 CPU、記憶體、溫度或網路看詳細", 11, Theme.Ink2), "text", "hint");
+            hint.Margin = new Thickness(0, Px(10), 0, 0);
+            detail.Children.Add(hint);
 
             // 圖表用掉剩下的高度
             Fill(view, true);
@@ -255,29 +240,6 @@ namespace DeskSystem
             foreach (var chart in view.Charts) chart.Height = rest;
             zoom = 1;
         }
-
-        StackPanel Programs(Rows rows, string title, double width, Color[] colors, string key)
-        {
-            rows.Loading = Label("讀取中…", 12, Theme.Ink2);
-            var box = new StackPanel { Width = width, Children = { Line(Label(title, 12, Theme.Ink2), rows.Loading, Px(18)) } };
-            for (int i = 0; i < Processes.Top; i++)
-            {
-                var row = new Row { Name = Label(" ", 12, Theme.Ink), Value = Label(" ", 12, Theme.Ink2) };
-                row.Name.MaxWidth = Math.Max(1, width - Px(80));
-                row.Track = Bar(width, Px(4), colors, Px(2), key + ":row" + i, out row.Fill);
-                // 有資料才出現
-                row.Name.Tag = new Mark { Kind = "text", Hidden = true };
-                row.Value.Tag = new Mark { Kind = "text", Hidden = true };
-                ((Mark)row.Track.Tag).Hidden = true;
-                foreach (var element in Elements(row)) element.Opacity = 0;
-                box.Children.Add(Line(row.Name, row.Value, Px(17), Px(2)));
-                box.Children.Add(row.Track);
-                rows.Items.Add(row);
-            }
-            return box;
-        }
-
-        static FrameworkElement[] Elements(Row row) => new FrameworkElement[] { row.Name, row.Value, row.Track };
 
         // 把最新的數字填進一頁
         void Fill(View view, bool large)
@@ -347,42 +309,7 @@ namespace DeskSystem
             Put("memoryNote", $"共 {Theme.Bytes(now.MemoryTotal, 1024)} · 可用 {Theme.Bytes(now.MemoryFree, 1024)}");
             Put("heatNote", UseGpu ? Stats(p => p.Gpu, Percent) : now.Heat == null ? "這台電腦沒有提供溫度" : Stats(p => p.Heat, Degrees));
             if (history.Count > 0) Put("networkNote", $"最高 ↓ {Speed(history.Max(p => p.Down))} · ↑ {Speed(history.Max(p => p.Up))}");
-            if (ranking == null || closing) return;
-            FillRows(view.Cpu, ranking.Cpu, value => value < 1 ? "<1%" : Percent(value), 100);
-            FillRows(view.Memory, ranking.Memory, value => Theme.Bytes(value, 1024), now.MemoryTotal);
-        }
-
-        void FillRows(Rows rows, List<Usage> items, Func<double, string> format, double full)
-        {
-            if (!rows.Loaded)
-            {
-                rows.Loaded = true;
-                Motion.Ease(rows.Loading, OpacityProperty, 0, 0, Motion.Move / 2);
-            }
-            for (int i = 0; i < rows.Items.Count; i++)
-            {
-                Row row = rows.Items[i];
-                Usage item = i < items.Count ? items[i] : null;
-                if (item != null)
-                {
-                    row.Name.Text = item.Name;
-                    row.Value.Text = format(item.Value);
-                    SetBar(row.Fill, item.Value / full * 100);
-                }
-                if (item != null == row.Shown) continue;
-                row.Shown = item != null;
-                // 第一次有資料：由上往下依序淡入，橫條從 0 長出來
-                double wave = Motion.Stagger * i / (double)Processes.Top;
-                foreach (var element in Elements(row))
-                {
-                    ((Mark)element.Tag).Hidden = !row.Shown;
-                    if (row.Shown) Motion.Place(element, 1, 1, 0, Px(10), 0);
-                    Motion.EaseHome(element, row.Shown ? 1 : 0, wave, Motion.Out);
-                }
-                if (!row.Shown) continue;
-                Motion.Set(Motion.Scale(row.Fill), ScaleTransform.ScaleXProperty, 0);
-                Motion.Ease(Motion.Scale(row.Fill), ScaleTransform.ScaleXProperty, 1, wave, Motion.Move, Motion.Out);
-            }
+            FillPanel();
         }
     }
 }
