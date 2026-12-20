@@ -58,10 +58,17 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: out
-      - run: gh release create "$GITHUB_REF_NAME" DeskSystemSetup.exe --title "$GITHUB_REF_NAME" --notes "下載 DeskSystemSetup.exe 執行即可，不需要系統管理員權限。"
+      # 說明取自 CHANGELOG.md 裡這一版的段落
+      - run: |
+          version="${GITHUB_REF_NAME#v}"
+          awk -v head="## $version" '$0 == head { found = 1; next } /^## / { found = 0 } found' CHANGELOG.md > notes.md
+          if ! grep -q . notes.md; then echo "CHANGELOG.md 沒有 $version 的說明"; exit 1; fi
+          printf '\n下載 DeskSystemSetup.exe 執行即可，不需要系統管理員權限。\n' >> notes.md
+          gh release create "$GITHUB_REF_NAME" DeskSystemSetup.exe --title "$GITHUB_REF_NAME" --notes-file notes.md
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
