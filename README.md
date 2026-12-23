@@ -1,5 +1,7 @@
 # 系統狀態（Windows）
 
+> **已經搬到 [desk-widgets](https://github.com/yfl25565/desk-widgets/tree/main/windows/system)**，和其他組件、其他桌面的版本放在一起。這個 repo 不再更新。 1.6.0 以前的安裝程式還留在這裡的 [Releases](https://github.com/yfl25565/desk-system-windows/releases)。
+
 放在 Windows 桌面上的小卡片，顯示 CPU、記憶體、溫度、網速、電量和磁碟空間。
 
 從 [Linux Mint 版](https://github.com/yfl25565/desk-system-desklet)移植過來，外觀和操作一樣。
